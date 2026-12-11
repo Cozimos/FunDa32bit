@@ -1,0 +1,76 @@
+
+name: Android 32-bit Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Accept Android licenses
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --licenses
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Build ARMv7 Release APK
+        run: gradle :app:assembleRelease --no-daemon
+
+      - name: Verify 32-bit APK
+        run: |
+          set -e
+
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "Release APK not found"
+            exit 1
+          fi
+
+          echo "Checking APK: $APK"
+
+          unzip -l "$APK" | grep "lib/" || true
+
+          if unzip -l "$APK" | grep -q "lib/arm64-v8a/"; then
+            echo "ERROR: 64-bit ARM libraries found"
+            exit 1
+          fi
+
+          if unzip -l "$APK" | grep -q "lib/x86_64/"; then
+            echo "ERROR: 64-bit x86 libraries found"
+            exit 1
+          fi
+
+          echo "32-bit compatibility check passed"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-32bit-ARMv7-Release
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
