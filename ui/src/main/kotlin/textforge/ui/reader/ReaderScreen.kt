@@ -1,6 +1,7 @@
 package textforge.ui.reader
 
 import android.app.Activity
+import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -36,21 +37,48 @@ fun ReaderScreen(
     // Immersive reader: hide system bars.
     DisposableEffect(activity, view) {
         val window = activity?.window
+        @Suppress("DEPRECATION")
+        val oldFlags = view.systemUiVisibility
 
         if (window != null) {
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-
-            val controller = WindowInsetsControllerCompat(window, view)
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                val controller = WindowInsetsControllerCompat(window, view)
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                // API 26-29: WindowInsets controller is unreliable; use legacy flags.
+                @Suppress("DEPRECATION")
+                fun applyImmersive() {
+                    view.systemUiVisibility =
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                        View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                        View.SYSTEM_UI_FLAG_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                }
+                applyImmersive()
+                @Suppress("DEPRECATION")
+                view.setOnSystemUiVisibilityChangeListener { vis ->
+                    if (vis and View.SYSTEM_UI_FLAG_FULLSCREEN == 0) applyImmersive()
+                }
+            }
         }
 
         onDispose {
             if (window != null) {
-                val controller = WindowInsetsControllerCompat(window, view)
-                controller.show(WindowInsetsCompat.Type.systemBars())
-                WindowCompat.setDecorFitsSystemWindows(window, true)
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    val controller = WindowInsetsControllerCompat(window, view)
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                    WindowCompat.setDecorFitsSystemWindows(window, true)
+                } else {
+                    @Suppress("DEPRECATION")
+                    view.setOnSystemUiVisibilityChangeListener(null)
+                    @Suppress("DEPRECATION")
+                    view.systemUiVisibility = oldFlags
+                }
             }
         }
     }
@@ -110,7 +138,7 @@ fun ReaderScreen(
             val pagePad = 7.dp
             val measuredLayout = ReaderLayout(
                 widthPx = with(density) { (maxWidth - pagePad * 2).roundToPx().coerceAtLeast(1) },
-                heightPx = with(density) { (maxHeight - pagePad * 2 - 4.dp).roundToPx().coerceAtLeast(1) },
+                heightPx = with(density) { (maxHeight - (pagePad + 2.dp) * 2 - 4.dp).roundToPx().coerceAtLeast(1) },
                 density = density.density,
                 fontScale = density.fontScale,
                 fontSizeSp = state.layout.fontSizeSp
@@ -183,7 +211,7 @@ fun ReaderScreen(
                             }
                         }
                     }
-                    .padding(pagePad)
+                    .padding(start = pagePad, end = pagePad, top = pagePad + 2.dp, bottom = pagePad + 2.dp)
             ) {
                 SelectionContainer {
                     Column {
